@@ -1,26 +1,13 @@
-# Ignore environment variables
 .env
-
-# Ignore Python virtual environments
 .venv/
 venv/
-
-# Ignore log files
 logs/
 *.log
-
-# Ignore compiled Python files
 __pycache__/
-*.pyc
-
-# Ignore IDE specific files
+*.py[cod]
 .idea/
-
-# Ignore upload and resources directories
 uploads/
-resources/
-
-# Exclude database files
-file_metadata.db
-secure_storage.db
-
+sandbox/
+quarantine/
+*.db
+*.db-*

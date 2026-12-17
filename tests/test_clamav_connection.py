@@ -1,10 +1,10 @@
-import pyclamd
+# Author: William Richmond
+# Description: Explicit opt-in integration probe; never starts a daemon or elevates privileges.
+import os
+import unittest
+from src.malware_scan import MalwareScanner
 
-try:
-    cd = pyclamd.ClamdAgnostic()
-    if cd.ping():
-        print("ClamAV daemon is running and reachable!")
-    else:
-        print("ClamAV daemon is not responding.")
-except Exception as e:
-    print(f"Error connecting to ClamAV: {e}")
+@unittest.skipUnless(os.getenv('RUN_CLAMAV_INTEGRATION') == '1', 'Opt-in local ClamAV integration check')
+class ClamAVIntegrationTests(unittest.TestCase):
+    def test_local_daemon_is_reachable(self):
+        self.assertIsNotNone(MalwareScanner().connect_to_clamav())

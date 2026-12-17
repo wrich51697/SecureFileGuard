@@ -20,7 +20,13 @@ class DatabaseManager:
     A class to manage database operations for SecureFileGuard.
     """
 
-    MAX_AUDIT_LOG_ENTRIES = 1000  # Retain only the last 1000 audit log rows
+    def fetch_all(self, table):
+        if table not in {'uploaded_files', 'secure_files', 'audit_log'}:
+            raise ValueError('Unknown table.')
+        from contextlib import closing
+        with closing(sqlite3.connect(self.db_path)) as connection:
+            return connection.execute(f'SELECT * FROM {table}').fetchall()
+
 
     # Function: __init__
     # Purpose: Initializes the DatabaseManager class with the given database path.
@@ -110,7 +116,7 @@ class DatabaseManager:
             ))
             conn.commit()
             conn.close()
-            logger.info(f"Metadata stored: {metadata}")
+            logger.info("File metadata stored.")
         except Exception as e:
             logger.error(f"Error storing metadata: {e}")
             raise

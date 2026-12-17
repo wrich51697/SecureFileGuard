@@ -67,20 +67,16 @@ document.addEventListener("DOMContentLoaded", () => {
     function displayScanResults(result) {
         console.log("Displaying scan results:", result);
 
-        const threat = result?.threat || "None detected";
-
-        resultsContainer.innerHTML = `
-            <h3>Scan Results</h3>
-            <p>Status: ${result.status || "Unknown"}</p>
-            <p>Threat: ${threat}</p>
-        `;
+        // Server messages are text, never markup supplied to innerHTML.
+        resultsContainer.replaceChildren();
+        for (const text of ["Processing result", `Status: ${result.status || "Unknown"}`,
+            result.message || "", result.threat ? `Threat: ${result.threat}` : ""]) {
+            if (!text) continue;
+            const paragraph = document.createElement("p");
+            paragraph.textContent = text;
+            resultsContainer.appendChild(paragraph);
+        }
     }
-
-    // Event listener: File input change
-    fileInput.addEventListener("change", () => {
-        const file = fileInput.files[0];
-        handleFileUpload(file);
-    });
 
     // Event listener: Upload button click
     uploadButton.addEventListener("click", () => {

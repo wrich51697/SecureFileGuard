@@ -1,157 +1,72 @@
-# SecureFileGuard Project
+# SecureFileGuard
 
-## Author
-**William Richmond**
+**Academic security prototype — not production-ready.** Created by William Richmond for CYBR-260-45, Security Scripting with Python (November–December 2024).
 
-## Date
-**2024-11-17**
+The code explores file validation, local ClamAV scanning, AES-EAX encryption, SQLite metadata/storage, and a FastAPI upload interface. Current portfolio maintenance corrects unsafe workflow ordering and adds offline regression tests. It does not certify the application as secure.
 
-## Class
-**CYBR-260-45: Security Scripting with Python**
+## Implemented workflow
 
-## Assignment
-**Final Project: Secure File Storage and Malware Scanning**
+1. Require an explicitly configured encryption key.
+2. Validate an allowed extension (`.txt`, `.pdf`, `.docx`) and a 10 MiB file limit.
+3. Stage plaintext under a generated filename.
+4. Stream plaintext to a local ClamAV daemon. **Only an explicit clean result allows storage.** Errors, unexpected results, and detections stop the workflow.
+5. Encrypt the clean content with AES-EAX and store the encrypted bytes in SQLite.
+6. Remove the staged plaintext after processing.
 
-## Description
-SecureFileGuard is a Python-based security application designed to handle user-uploaded files securely. It features a 
-hybrid malware scanning approach using both ClamAV and VirusTotal, along with file encryption, network monitoring, 
-and email notifications. The project aims to provide a comprehensive solution for platforms managing sensitive user 
-documents, ensuring safe file handling and robust threat detection.
+The original README advertised VirusTotal, network monitoring, and machine-learning detection. Those capabilities are **not implemented** in the current application. Email is an optional, explicitly enabled demo endpoint; uploads do not automatically send email or retain detected files in quarantine.
 
-### Key Features
-- **Hybrid Malware Scanning**: Utilizes ClamAV for local detection and VirusTotal API for cloud-based verification.
-- **File Encryption and Decryption**: Secures files using PyCryptodome, protecting sensitive data during storage and retrieval.
-- **Port Scanning and Network Monitoring**: Uses Scapy for analyzing network traffic and identifying suspicious activity.
-- **Email Notifications**: Sends alerts to administrators when malware threats are detected.
-- **Detailed Logging**: Maintains comprehensive logs for auditing and troubleshooting.
+## Setup
 
-## Project Structure
-```text
-SecureFileGuard/
-├── .venv/                 # Virtual environment for project dependencies
-├── Docs/                  # Documentation files
-│   ├── DeveloperDocumentation.md
-│   ├── InstallationGuide.md
-│   ├── ProjectOverview.md
-│   └── UserGuide.md
-├── frontend/              # Frontend files for user interface
-│   ├── index.html         # Main HTML file
-│   ├── scripts/           # JavaScript files
-│   │   └── main.js
-│   └── styles.css         # CSS file for styling
-├── lib/                   # Placeholder for external libraries
-│   └── __init__.py
-├── logs/                  # Centralized directory for logs
-├── resources/             # Sample resources for testing
-│   ├── sample.txt
-│   └── test_file.txt
-├── sandbox/               # Temporary storage for uploaded files
-├── src/                   # Core application source files
-│   ├── core/              # Core modules
-│   │   ├── __init__.py
-│   │   └── processing.py
-│   ├── gateway/           # API Gateway modules
-│   │   ├── app.py
-│   │   └── endpoints/
-│   │       ├── notify.py
-│   │       └── upload_endpoint.py
-│   ├── encryption.py      # Encryption handling
-│   ├── file_upload.py     # File upload and validation
-│   ├── logger_config.py   # Logger configuration
-│   ├── malware_scan.py    # Malware scanning logic
-│   ├── notification.py    # Notification handling
-│   ├── db.py              # Database operations
-├── tests/                 # Unit tests
-│   ├── sandbox/           # Test sandbox files
-│   │   └── ...
-│   ├── test_clamav_connection.py
-│   ├── test_db.py
-│   ├── test_encryption.py
-│   ├── test_env.py
-│   ├── test_file_upload.py
-│   ├── test_malware_scan.py
-│   └── test_notification.py
-├── main.py                # Main entry point for the application
-├── requirements.txt       # List of dependencies
-├── README.md              # Project overview and usage instructions
-├── LICENSE                # License information
-├── .env                   # Environment variables
-└── file_metadata.db       # SQLite database for file metadata
+Use Python 3.10 or newer and a virtual environment:
 
+```sh
+git clone https://github.com/wrich51697/SecureFileGuard.git
+cd SecureFileGuard
+python -m venv .venv
 ```
 
-## Requirements
-- Python 3.8 or higher
-- **Dependencies:** `pyclamd`, `pycryptodome`, `scapy`, `requests`, `Flask` or `FastAPI`, `python-dotenv`
-Other Software: ClamAV (with `clamd` daemon)
+Activate with `.venv\Scripts\activate` on Windows or `source .venv/bin/activate` on macOS/Linux, then:
 
-## Installation
-1. Clone the repository or download the project files:
-    ```bash
-    git clone https://github.com/yourusername/SecureFileGuard.git
-    cd SecureFileGuard
-    ```
-   
-2. Follow the Installation Guide: [Installation Guide](docs/Installation_Guide.md) for setup instructions.
+```sh
+python -m pip install -r requirements-dev.txt
+python -m unittest discover -s tests -v
+```
 
-## Usage
+The default tests use synthetic data, temporary files, mocked scanning, and mocked SMTP. They require no API key, mail account, elevated privileges, or ClamAV daemon. The live daemon probe is skipped unless `RUN_CLAMAV_INTEGRATION=1` is set deliberately. No tests establish real-world malware detection performance.
 
-Add details for frontend usage since the project includes both a CLI and a web-based interface.
+## Local demonstration
 
-1. Start the ClamAV daemon (`clamd`).
+Copy `.env.example` to `.env`. Generate a key locally:
 
-2. Running the Frontend:
-   ```Bash
-   cd frontend
-   python -m http.server 8080
-   ```
-   - Access the frontend via your browser at http://127.0.0.1:8080.
+```sh
+python -c "import secrets; print(secrets.token_hex(32))"
+```
 
-3. Running the Backend:
-   ```Bash
-   uvicorn src.gateway.app:app --host 127.0.0.1 --port 8000 --reload
-   ```
-   
-4. Launch SecureFileGuard CLI:
-    ```bash
-    python main.py
-    ```
+Place that value in `ENCRYPTION_KEY` (64 hexadecimal characters). Keep the key private and backed up: losing or replacing it prevents decrypting previously stored content. Existing files from the old passphrase workflow are not migrated by this maintenance update. Use a separate test directory/database when evaluating it.
 
-4. Upload a file to scan and view the results.
+Install and configure ClamAV separately with current signatures and a daemon restricted to `127.0.0.1:3310`. The application does not start ClamAV or elevate privileges. Once it is available:
 
-## Logging
-**Log files are stored in the `logs/` directory:**
-- `upload_endpoint.log`: Logs related to file uploads via the API.
-- `file_upload.log`: Logs for file validation and storage processes.
-- `db.log`: Logs related to database interactions.
-- `encryption.log`: Logs for file encryption activities.
-- `malware_scan.log`: Logs for malware scanning events.
+```sh
+python main.py
+```
 
-## Environment Variables
-The `.env` file should contain the following variables:
-- `VT_API_KEY`: Your VirusTotal API key for cloud-based threat scanning.
-- `SMTP_SERVER`: The SMTP server for sending notifications.
-- `SMTP_PORT`: The SMTP port (e.g., 587 for TLS).
-- `SENDER_EMAIL`: The email address used to send notifications.
-- `SENDER_PASSWORD`: The password for the sender email account.
-- `ENCRYPTION_KEY`: A secure passphrase for file encryption.
+For the browser demonstration, use two terminals from the repository root:
 
+```sh
+python -m uvicorn src.gateway.app:app --host 127.0.0.1 --port 8000
+python -m http.server 8080 --bind 127.0.0.1 --directory frontend
+```
 
-## Resources
+Open `http://127.0.0.1:8080`. The upload route is `POST /api/upload/upload`. Selecting a file does not upload it until the upload button is used; dropping a file uploads immediately.
 
-- VirusTotal API Documentation: [VirusTotal API Documentation](https://developers.virustotal.com/)
-- ClamAV Documentation: [ClamAV Documentation](https://docs.clamav.net/)
+## Limits and remaining work
 
-## Future Enhancements
-- Implement machine learning capabilities using TensorFlow for advanced threat detection.
-- Enable remote scanning and cloud storage integration for scalability.
+- Local demo only: no authentication, authorization, rate limiting, or hardened ingress controls. CORS is not an authentication boundary. Do not expose the service publicly.
+- File extensions are checked; content types are not deeply validated. Request parsing may spool data before the endpoint's 10 MiB check.
+- File metadata and encrypted contents use separate databases without a shared transaction; a partial database failure can leave an orphaned record. A retrieval UI and key rotation/migration are not implemented.
+- Plaintext temporary-file deletion is ordinary deletion, not secure erasure. Memory and crash recovery have not been hardened.
+- A clean antivirus response is not proof a document is safe. Actual ClamAV, SMTP delivery, and interactive browser behavior need separate integration checks.
 
-## Credits
-- Author: William Richmond
-- VirusTotal Integration Suggested By: Volodymyr Krushynskyi
+See [developer notes](Docs/DeveloperDocumentation.md) and [installation notes](Docs/InstallationGuide.md).
 
-## License
-This project is licensed under MIT.
-
-___
-Last Updated: December 8, 2024 
+William Richmond — [portfolio](https://www.wbr.it.com/). MIT license; see LICENSE. The original coursework credited Volodymyr Krushynskyi for suggesting VirusTotal integration; that integration remains unimplemented.

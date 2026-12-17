@@ -6,6 +6,7 @@
 # Description: Defines the email notification endpoint for the FastAPI gateway.
 # Revised on: 2024-12-08
 
+import os
 from fastapi import APIRouter, HTTPException
 from src.notification import NotificationManager
 from src.logger_config import LoggerConfig
@@ -15,7 +16,7 @@ logger = LoggerConfig(name="notify", log_filename="notify.log").get_logger()
 
 # Initialize the router and NotificationManager
 router = APIRouter()
-notification_manager = NotificationManager()
+# Email is optional and configured only on an explicit request.
 
 # Function: notify_endpoint
 # Purpose: Sends a test email notification to verify email functionality.
@@ -29,7 +30,10 @@ async def notify_endpoint():
     Returns:
         dict: Contains the status and message of the operation.
     """
+    if os.getenv("ENABLE_EMAIL_NOTIFICATIONS") != "1":
+        raise HTTPException(status_code=503, detail="Demo email notifications are disabled.")
     try:
+        notification_manager = NotificationManager()
         subject = "Test Notification"
         message = "This is a test notification from SecureFileGuard."
         recipient = None  # Use default recipient from environment variables

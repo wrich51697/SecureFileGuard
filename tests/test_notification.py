@@ -60,9 +60,10 @@ class TestNotificationManager(unittest.TestCase):
     # Purpose: Tests failure case for email sending with SMTPException.
     # Inputs: Mocked send_message method, subject, message, and recipient email.
     # Returns: Asserts False when SMTPException is raised.
-    @patch("smtplib.SMTP.send_message", side_effect=smtplib.SMTPException("Mock SMTP failure"))
+    @patch("smtplib.SMTP")
     def test_send_email_failure(self, mock_send):
         """Test failure case for sending email."""
+        mock_send.return_value.__enter__.return_value.send_message.side_effect = smtplib.SMTPException("Mock SMTP failure")
         result = self.notification_manager.send_email(
             "Test Failure Subject", "Test Failure Message", "admin@example.com"
         )
@@ -75,7 +76,7 @@ class TestNotificationManager(unittest.TestCase):
     @patch("smtplib.SMTP")
     def test_send_email_success(self, mock_smtp):
         """Test success case for sending email."""
-        mock_server = mock_smtp.return_value  # Mock the SMTP server instance
+        mock_server = mock_smtp.return_value.__enter__.return_value
         mock_server.send_message.return_value = None  # Simulate successful send_message
 
         result = self.notification_manager.send_email(
@@ -84,6 +85,7 @@ class TestNotificationManager(unittest.TestCase):
         print(f"Mock send_message called: {mock_server.send_message.called}")
         print(f"Result: {result}")
         self.assertTrue(result, "Expected True when email is sent successfully.")
+        mock_server.send_message.assert_called_once()
 
     # Function: test_missing_environment_variables
     # Purpose: Tests behavior when required environment variables are missing.
