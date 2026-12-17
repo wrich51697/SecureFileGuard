@@ -8,6 +8,8 @@
 # Revised on: 2024-12-01
 
 import base64
+import hashlib
+import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from Cryptodome.Cipher import AES
@@ -52,7 +54,7 @@ def is_key_expired(key_creation_date: datetime) -> bool:
 # Inputs: file_data (bytes) - The file data to encrypt, encryption_key (bytes) - The encryption key.
 # Returns: bytes - The encrypted file data.
 def encrypt_file(file_data: bytes, encryption_key: bytes) -> bytes:
-    cipher = AES.new(encryption_key, AES.MODE_EAX)
+    cipher = AES.new(encryption_key, AES.MODE_EAX, nonce=get_random_bytes(NONCE_SIZE))
     ciphertext, tag = cipher.encrypt_and_digest(file_data)
     logger.info("File encrypted successfully.")
     return base64.b64encode(cipher.nonce + tag + ciphertext)
@@ -62,13 +64,16 @@ def encrypt_file(file_data: bytes, encryption_key: bytes) -> bytes:
 # Inputs: encrypted_bytes (bytes) - The encrypted file data, decryption_key (bytes) - The encryption key.
 # Returns: bytes - The decrypted file data.
 def decrypt_file(encrypted_bytes: bytes, decryption_key: bytes) -> bytes:
-    decoded_data = base64.b64decode(encrypted_bytes)
+    decoded_data = base64.b64decode(encrypted_bytes, validate=True)
+    if len(decoded_data) < NONCE_SIZE + 16:
+        raise ValueError('Encrypted payload is truncated.')
     nonce = decoded_data[:NONCE_SIZE]
     tag = decoded_data[NONCE_SIZE:NONCE_SIZE + 16]
     ciphertext = decoded_data[NONCE_SIZE + 16:]
     cipher = AES.new(decryption_key, AES.MODE_EAX, nonce=nonce)
-    logger.info("File decrypted successfully.")
-    return cipher.decrypt_and_verify(ciphertext, tag)
+    plaintext = cipher.decrypt_and_verify(ciphertext, tag)
+    logger.info("File decrypted and authenticated successfully.")
+    return plaintext
 
 # Function: encrypt_metadata
 # Purpose: Encrypts file metadata using the same AES encryption.
@@ -99,10 +104,21 @@ def encrypt_multiple_files(files: list) -> list:
 # Purpose: Generates a secure hash for a given file.
 # Inputs: file_data (bytes) - File data to hash.
 # Returns: str - Secure hash of the file.
-def generate_file_hash() -> str:
-    hash_value = base64.b64encode(get_random_bytes(SALT_SIZE))
-    logger.info("File hash generated.")
-    return hash_value.decode()
+def generate_file_hash(file_data: bytes) -> str:
+    return hashlib.sha256(file_data).hexdigest()
+
+def load_storage_key() -> bytes:
+    """Require a caller-managed 32-byte key; never fall back to a shared password."""
+    value = os.getenv("ENCRYPTION_KEY", "")
+    if len(value) != 64:
+        raise ValueError("ENCRYPTION_KEY must contain exactly 64 hexadecimal characters.")
+    try:
+        key = bytes.fromhex(value)
+    except ValueError as error:
+        raise ValueError("ENCRYPTION_KEY must be hexadecimal.") from error
+    if len(key) != 32:
+        raise ValueError("ENCRYPTION_KEY must encode 32 bytes.")
+    return key
 
 if __name__ == "__main__":
     logger = LoggerConfig("encryption", "encryption.log").get_logger()

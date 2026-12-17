@@ -6,166 +6,56 @@
 # Description: Handles file upload, validation, and saving with enhanced security features for SecureFileGuard.
 # Revised on: 2024-12-08
 
-import os
-import hashlib
-from datetime import datetime
-from src.encryption import encrypt_file, generate_key
-from src.db import DatabaseManager
-from src.logger_config import LoggerConfig
+from pathlib import Path
+import tempfile
 
-# Initialize logger for this module
-logger = LoggerConfig(name="file_upload", log_filename="file_upload.log").get_logger()
+MAX_FILE_SIZE = 10 * 1024 * 1024
+ALLOWED_EXTENSIONS = {'.txt', '.pdf', '.docx'}
 
-# Set sandbox directory relative to the project root
-sandbox_directory = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sandbox")
-os.makedirs(sandbox_directory, exist_ok=True)
+
+def validate_filename(name):
+    """Reject path components on both Windows and POSIX before any write."""
+    if (not name or name in ('.', '..') or len(name) > 255
+            or any(character in name for character in '/\\:<>"|?*')
+            or any(ord(character) < 32 for character in name)
+            or name.endswith((' ', '.'))):
+        raise ValueError('Use a plain filename without path components.')
+    if Path(name).suffix.lower() not in ALLOWED_EXTENSIONS:
+        raise ValueError('Unsupported file type')
+    return name
 
 
 class FileUploader:
-    """Handles file uploads, validations, and secure storage."""
+    """Stage bounded plaintext for scanning; encryption belongs after the scan."""
 
-    # Function: __init__
-    # Purpose: Initializes the FileUploader class and ensures required directories exist.
-    # Inputs:
-    #   - metadata_manager (DatabaseManager): Instance of DatabaseManager for metadata operations.
-    #   - sandbox_dir (str): Path to the sandbox directory.
-    # Returns: None
-    def __init__(self, metadata_manager: DatabaseManager, sandbox_dir=sandbox_directory):
-        self.metadata_manager = metadata_manager
-        self.sandbox_dir = sandbox_dir
+    def __init__(self, metadata_manager=None, sandbox_dir='sandbox'):
+        self.sandbox_dir = Path(sandbox_dir)
 
-    # Function: validate_file_type
-    # Purpose: Validates the file type against a list of allowed extensions.
-    # Inputs: file_path (str) - Path of the file to validate.
-    # Returns: bool - True if the file type is allowed; otherwise, False.
     @staticmethod
-    def validate_file_type(file_path: str) -> bool:
-        allowed_extensions = {'.txt', '.pdf', '.docx'}
-        _, extension = os.path.splitext(file_path)
-        if extension.lower() in allowed_extensions:
-            logger.info(f"File type {extension} is valid.")
-            return True
-        else:
-            logger.warning(f"File type {extension} is not supported.")
-            return False
+    def validate_file_type(file_path):
+        return Path(file_path).suffix.lower() in ALLOWED_EXTENSIONS
 
-    # Function: validate_file_size
-    # Purpose: Validates the file size against a maximum allowed size.
-    # Inputs: file_path (str) - Path of the file to validate.
-    #         max_size (int) - Maximum allowed file size in bytes.
-    # Returns: bool - True if the file size is within the allowed limit; otherwise, False.
     @staticmethod
-    def validate_file_size(file_path: str, max_size: int = 10 * 1024 * 1024) -> bool:
-        file_size = os.path.getsize(file_path)
-        if file_size <= max_size:
-            logger.info(f"File size {file_size} bytes is within the allowed limit.")
-            return True
-        else:
-            logger.warning(f"File size {file_size} bytes exceeds the maximum limit of {max_size} bytes.")
-            return False
+    def validate_file_size(file_path, max_size=MAX_FILE_SIZE):
+        return Path(file_path).stat().st_size <= max_size
 
-    # Function: generate_file_hash
-    # Purpose: Generates a hash for the file content using SHA-256.
-    # Inputs: file_data (bytes) - File content in bytes.
-    # Returns: str - SHA-256 hash of the file.
-    @staticmethod
-    def generate_file_hash(file_data: bytes) -> str:
-        file_hash = hashlib.sha256(file_data).hexdigest()
-        logger.info(f"Generated file hash: {file_hash}")
-        return file_hash
-
-    # Function: save_to_sandbox
-    # Purpose: Saves the file to the sandbox directory for scanning.
-    # Inputs: file_data (bytes) - File content in bytes.
-    #         file_name (str) - Name of the file to save.
-    # Returns: str - Full path to the saved file in the sandbox.
-    def save_to_sandbox(self, file_data: bytes, file_name: str) -> str:
-        file_path = os.path.join(self.sandbox_dir, file_name)
-        with open(file_path, 'wb') as file:
-            file.write(file_data)
-        normalized_path = os.path.normpath(file_path)
-        logger.info(f"File saved to sandbox: {normalized_path}")
-
-        return file_path
-
-    # Function: encrypt_and_store
-    # Purpose: Encrypts the file and stores metadata in the database.
-    # Inputs: file_data (bytes) - File content in bytes.
-    #         file_name (str) - Original name of the file.
-    # Returns: dict - Contains the encrypted file path and encryption key details.
-    def encrypt_and_store(self, file_data: bytes, file_name: str) -> dict:
-        try:
-            encryption_key, salt = generate_key(os.getenv("ENCRYPTION_KEY", "SecurePass123"))
-            encrypted_data = encrypt_file(file_data, encryption_key)
-            encrypted_file_path = self.save_to_sandbox(encrypted_data, file_name + ".enc")
-            normalized_path = os.path.normpath(encrypted_file_path)
-            logger.info(f"File encrypted and saved: {normalized_path}")
-
-
-            return {
-                "encrypted_file_path": encrypted_file_path,
-                "encryption_key_hash": hashlib.sha256(encryption_key).hexdigest(),
-                "salt": salt
-            }
-        except Exception as e:
-            logger.error(f"Error during encryption: {e}")
-            raise
-
-    # Function: upload_file
-    # Purpose: Handles the upload process, validating, encrypting, and storing the file.
-    # Inputs: file_path (str) - Path of the file to upload.
-    # Returns: dict - Contains the upload status, message, and sandbox path if successful.
-    def upload_file(self, file_path: str) -> dict:
-        upload_results = {
-            "file": file_path,
-            "status": "unknown",
-            "message": None
-        }
-
-        if not os.path.isfile(file_path):
-            normalized_path = os.path.normpath(file_path)
-            logger.error(f"File not found: {normalized_path}")
-
-            upload_results["status"] = "error"
-            upload_results["message"] = "File not found"
-            return upload_results
-
-        if not self.validate_file_type(file_path):
-            upload_results["status"] = "error"
-            upload_results["message"] = "Unsupported file type"
-            return upload_results
-
-        if not self.validate_file_size(file_path):
-            upload_results["status"] = "error"
-            upload_results["message"] = "File size exceeds limit"
-            return upload_results
-
-        try:
-            with open(file_path, 'rb') as file:
-                file_data = file.read()
-
-            encryption_results = self.encrypt_and_store(file_data, os.path.basename(file_path))
-
-            metadata = {
-                "original_filename": os.path.basename(file_path),
-                "file_size": os.path.getsize(file_path),
-                "upload_time": datetime.now().isoformat(),
-                "file_hash": self.generate_file_hash(file_data),
-                **encryption_results
-            }
-
-            self.metadata_manager.store_metadata(metadata)
-
-            upload_results["status"] = "success"
-            upload_results["message"] = "File uploaded successfully"
-            upload_results["sandbox_path"] = encryption_results["encrypted_file_path"]
-        except Exception as e:
-            upload_results["status"] = "error"
-            upload_results["message"] = str(e)
-            logger.error(f"Error during file upload: {e}")
-
-        return upload_results
-
-if __name__ == "__main__":
-    logger = LoggerConfig("file_upload", "file_upload.log").get_logger()
-    logger.info("Test log entry for file_upload.py")
+    def upload_file(self, file_path):
+        source = Path(file_path)
+        if not source.is_file():
+            return {'status': 'error', 'message': 'File not found'}
+        if not self.validate_file_type(source):
+            return {'status': 'error', 'message': 'Unsupported file type'}
+        # Bound the actual read as well as the earlier stat: the file may change.
+        with source.open('rb') as file:
+            data = file.read(MAX_FILE_SIZE + 1)
+        if len(data) > MAX_FILE_SIZE:
+            return {'status': 'error', 'message': 'File size exceeds limit'}
+        self.sandbox_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=self.sandbox_dir, suffix=source.suffix.lower(), delete=False) as staged:
+            try:
+                staged.write(data)
+            except BaseException:
+                staged.close()
+                Path(staged.name).unlink(missing_ok=True)
+                raise
+        return {'status': 'success', 'sandbox_path': staged.name}
